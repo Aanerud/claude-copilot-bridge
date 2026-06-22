@@ -20,7 +20,7 @@ export function getProjectsDir() {
 
 /**
  * Convert a filesystem path to Claude's project folder name format
- * Replaces path separators with double dashes
+ * Claude Code format: C:\Development_Local\foo → C--Development-Local-foo
  * @param {string} fsPath - Filesystem path like C:\Development_Local\AgentCore
  * @returns {string} Project folder name like C--Development-Local-AgentCore
  */
@@ -28,29 +28,41 @@ export function pathToProjectName(fsPath) {
   // Remove trailing separators
   fsPath = fsPath.replace(/[/\\]+$/, '');
 
-  // Replace colons (Windows drive letters) and separators with dashes
+  // Claude Code's actual conversion:
+  // 1. Replace : with - (so C: becomes C-)
+  // 2. Replace \ and / with -
+  // 3. Replace _ with - (underscores become dashes)
+  // 4. Do NOT collapse multiple dashes (C:\ becomes C--)
   return fsPath
-    .replace(/:/g, '')
-    .replace(/[/\\]+/g, '-')
-    .replace(/-+/g, '-');
+    .replace(/:/g, '-')
+    .replace(/[/\\]/g, '-')
+    .replace(/_/g, '-');
 }
 
 /**
  * Convert a Claude project folder name back to a filesystem path
+ * Note: This is lossy - underscores become dashes in Claude's format,
+ * so we can't perfectly reconstruct the original path
  * @param {string} projectName - Project folder name like C--Development-Local-AgentCore
- * @returns {string} Filesystem path
+ * @returns {string} Filesystem path (approximate)
  */
 export function projectNameToPath(projectName) {
-  // Handle Windows paths (start with drive letter)
-  const match = projectName.match(/^([A-Z])-(.*)$/i);
+  // Handle Windows paths: C--foo-bar → C:\foo\bar
+  // The double dash after drive letter represents :\
+  const match = projectName.match(/^([A-Z])--(.*)$/i);
   if (match) {
     const drive = match[1].toUpperCase();
     const rest = match[2].replace(/-/g, sep);
     return `${drive}:${sep}${rest}`;
   }
 
-  // Unix paths
-  return sep + projectName.replace(/-/g, sep);
+  // Unix paths: -home-user → /home/user
+  if (projectName.startsWith('-')) {
+    return projectName.replace(/-/g, sep);
+  }
+
+  // Fallback
+  return projectName.replace(/-/g, sep);
 }
 
 /**
