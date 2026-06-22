@@ -1,6 +1,6 @@
 import { homedir } from 'os';
 import { join, sep } from 'path';
-import { existsSync, readdirSync, statSync } from 'fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
 
 /**
  * Get the Claude Code data directory path
@@ -165,7 +165,7 @@ export function getSettings() {
   }
 
   try {
-    const content = require('fs').readFileSync(settingsPath, 'utf8');
+    const content = readFileSync(settingsPath, 'utf8');
     return JSON.parse(content);
   } catch {
     return {};
