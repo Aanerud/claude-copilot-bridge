@@ -9,10 +9,18 @@ import { findProjectByCwd } from '../src/config.js';
 
 const program = new Command();
 
+import { readFileSync } from 'fs';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8'));
+
 program
   .name('bridge')
   .description('Bridge tool to migrate Claude Code sessions and memories to Copilot CLI')
-  .version('1.0.0');
+  .version(pkg.version);
 
 // List command
 program
@@ -28,11 +36,13 @@ program
 // Resume command
 program
   .command('resume [sessionId]')
-  .description('Output session context for use in Copilot CLI')
+  .description('Resume a Claude Code session (use number from list, partial ID, or full ID)')
   .option('-p, --project <name>', 'Specify project name')
-  .option('-f, --format <format>', 'Output format: full, summary, last', 'full')
+  .option('-f, --format <format>', 'Output format: full, summary, last', 'summary')
   .option('-o, --output <file>', 'Write to file instead of stdout')
   .option('-n, --last-n <number>', 'Number of exchanges for "last" format', '10')
+  .option('-c, --copilot', 'Launch Copilot CLI with session context')
+  .option('--copy', 'Copy context to clipboard')
   .action((sessionId, options) => {
     if (!sessionId) {
       // Interactive mode - show available sessions
@@ -85,10 +95,12 @@ program.action(() => {
     console.log(`\n🔗 Claude Code Bridge\n`);
     console.log(`Current project: ${currentProject.path}\n`);
     console.log('Commands:');
-    console.log('  bridge list          List sessions for current project');
-    console.log('  bridge resume <id>   Output session context');
-    console.log('  bridge export        Export memories to copilot-instructions.md');
-    console.log('  bridge search <q>    Search session content\n');
+    console.log('  bridge list              List sessions for current project');
+    console.log('  bridge resume            Show available sessions');
+    console.log('  bridge resume 1          Resume session [1] (outputs context)');
+    console.log('  bridge resume 1 -c       Resume session [1] in Copilot CLI');
+    console.log('  bridge export            Export memories to copilot-instructions.md');
+    console.log('  bridge search <q>        Search session content\n');
   } else {
     program.help();
   }

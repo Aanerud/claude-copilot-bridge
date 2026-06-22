@@ -1,49 +1,69 @@
 import { generateSessionContext, exportSessionContext, getSessionSummary } from '../exporters/context.js';
 import { listProjectSessions, findProjectByCwd, listProjects } from '../config.js';
+import { spawn } from 'child_process';
+import { writeFileSync, unlinkSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+
+// Store session list for numeric selection
+let lastSessionList = [];
+let lastProjectName = null;
 
 /**
  * Resume a Claude Code session by outputting its context
- * @param {string} sessionId - Session UUID (can be partial)
+ * @param {string} sessionId - Session UUID, partial ID, or numeric index (1-based)
  * @param {object} options - Command options
  * @param {string} [options.project] - Specific project name
  * @param {string} [options.format] - Output format: 'full', 'summary', 'last'
  * @param {string} [options.output] - Output file path (stdout if not specified)
  * @param {number} [options.lastN] - Number of exchanges for 'last' format
+ * @param {boolean} [options.copilot] - Launch Copilot CLI with context
+ * @param {boolean} [options.copy] - Copy to clipboard
  */
 export function resumeCommand(sessionId, options = {}) {
-  const { project, format = 'full', output, lastN = 10 } = options;
+  const { project, format = 'summary', output, lastN = 10, copilot = false, copy = false } = options;
 
-  // Find the session
-  const { projectName, fullSessionId } = findSession(sessionId, project);
+  // Handle numeric selection (1, 2, 3...)
+  const resolvedSession = resolveSessionId(sessionId, project);
 
-  if (!projectName || !fullSessionId) {
+  if (!resolvedSession.projectName || !resolvedSession.fullSessionId) {
     console.error('Session not found. Use "bridge list" to see available sessions.');
     process.exit(1);
   }
 
+  const { projectName, fullSessionId } = resolvedSession;
+
   // Generate context
   try {
+    const { content, metadata } = generateSessionContext(projectName, fullSessionId, { format, lastN });
+
     if (output) {
       // Export to file
       const result = exportSessionContext(projectName, fullSessionId, output, { format, lastN });
-
       if (result.success) {
         console.log(`Context exported to: ${result.path}`);
         console.log(`Messages: ${result.metadata.conversationLength}`);
-        console.log(`Format: ${result.metadata.format}`);
       } else {
         console.error(`Export failed: ${result.error}`);
         process.exit(1);
       }
+    } else if (copilot) {
+      // Launch Copilot CLI with context
+      launchCopilot(content, metadata);
+    } else if (copy) {
+      // Copy to clipboard
+      copyToClipboard(content).then(() => {
+        console.log(`✅ Copied to clipboard (${metadata.conversationLength} messages)`);
+        console.log(`\nPaste into Copilot CLI or use: bridge resume ${sessionId} --copilot`);
+      }).catch(err => {
+        console.error('Failed to copy:', err.message);
+        console.log(content);
+      });
     } else {
-      // Output to stdout
-      const { content, metadata } = generateSessionContext(projectName, fullSessionId, { format, lastN });
-
-      // Print to stdout for piping
+      // Just output
       console.log(content);
-
-      // Print metadata to stderr so it doesn't interfere with piping
-      console.error(`\n[Session: ${fullSessionId}, Messages: ${metadata.conversationLength}]`);
+      console.error(`\n[Session: ${fullSessionId.substring(0, 8)}..., Messages: ${metadata.conversationLength}]`);
+      console.error(`\nTip: Use --copilot to launch Copilot CLI with this context`);
     }
   } catch (error) {
     console.error(`Error loading session: ${error.message}`);
@@ -52,35 +72,67 @@ export function resumeCommand(sessionId, options = {}) {
 }
 
 /**
- * Find a session by partial ID across projects
- * @param {string} partialId - Partial session UUID
- * @param {string} [projectName] - Optional project name to limit search
- * @returns {{projectName: string, fullSessionId: string}|{}}
+ * Resolve session ID - handles UUIDs, partial IDs, and numeric indices
  */
-function findSession(partialId, projectName = null) {
-  const projectsToSearch = projectName
-    ? [{ name: projectName }]
-    : [findProjectByCwd(), ...listProjects()].filter(Boolean);
+function resolveSessionId(sessionId, projectNameOverride = null) {
+  // Determine project
+  const currentProject = findProjectByCwd();
+  const projectName = projectNameOverride || currentProject?.name;
 
-  // Remove duplicates
-  const seen = new Set();
-  const uniqueProjects = projectsToSearch.filter(p => {
-    if (seen.has(p.name)) return false;
-    seen.add(p.name);
-    return true;
-  });
+  if (!projectName) {
+    // Try to find across all projects
+    return findSessionAcrossProjects(sessionId);
+  }
 
-  for (const proj of uniqueProjects) {
+  const sessions = listProjectSessions(projectName);
+
+  // Check if it's a numeric index (1-based)
+  const numIndex = parseInt(sessionId, 10);
+  if (!isNaN(numIndex) && numIndex >= 1 && numIndex <= sessions.length) {
+    return {
+      projectName,
+      fullSessionId: sessions[numIndex - 1].id
+    };
+  }
+
+  // Try exact match
+  const exact = sessions.find(s => s.id === sessionId);
+  if (exact) {
+    return { projectName, fullSessionId: exact.id };
+  }
+
+  // Try partial match (starts with)
+  const partial = sessions.find(s => s.id.startsWith(sessionId));
+  if (partial) {
+    return { projectName, fullSessionId: partial.id };
+  }
+
+  return {};
+}
+
+/**
+ * Find session across all projects
+ */
+function findSessionAcrossProjects(sessionId) {
+  const projects = listProjects();
+
+  for (const proj of projects) {
     const sessions = listProjectSessions(proj.name);
 
+    // Numeric index
+    const numIndex = parseInt(sessionId, 10);
+    if (!isNaN(numIndex) && numIndex >= 1 && numIndex <= sessions.length) {
+      return { projectName: proj.name, fullSessionId: sessions[numIndex - 1].id };
+    }
+
     // Exact match
-    const exact = sessions.find(s => s.id === partialId);
+    const exact = sessions.find(s => s.id === sessionId);
     if (exact) {
       return { projectName: proj.name, fullSessionId: exact.id };
     }
 
-    // Partial match (starts with)
-    const partial = sessions.find(s => s.id.startsWith(partialId));
+    // Partial match
+    const partial = sessions.find(s => s.id.startsWith(sessionId));
     if (partial) {
       return { projectName: proj.name, fullSessionId: partial.id };
     }
@@ -90,12 +142,84 @@ function findSession(partialId, projectName = null) {
 }
 
 /**
+ * Launch Copilot CLI with the session context
+ */
+function launchCopilot(content, metadata) {
+  console.log(`Launching Copilot CLI with ${metadata.conversationLength} messages of context...\n`);
+
+  // Write context to temp file (command line would be too long)
+  const tempFile = join(tmpdir(), `bridge-context-${Date.now()}.md`);
+  writeFileSync(tempFile, content, 'utf8');
+
+  // Create a short prompt that references the context file
+  const shortPrompt = `I'm resuming a Claude Code session. Context has been saved to: ${tempFile}
+
+Please read that file first to understand our previous conversation, then continue helping me.`;
+
+  // Launch gh copilot with the short prompt
+  const child = spawn('gh', ['copilot', '-i', shortPrompt], {
+    stdio: 'inherit',
+    shell: false
+  });
+
+  child.on('error', (err) => {
+    console.error('Failed to launch Copilot CLI:', err.message);
+    console.log('\nMake sure you have GitHub CLI with Copilot installed:');
+    console.log('  gh extension install github/gh-copilot');
+    // Clean up temp file
+    try { unlinkSync(tempFile); } catch {}
+    process.exit(1);
+  });
+
+  child.on('exit', (code) => {
+    // Clean up temp file after Copilot exits
+    try { unlinkSync(tempFile); } catch {}
+    process.exit(code || 0);
+  });
+}
+
+/**
+ * Copy content to clipboard (cross-platform)
+ */
+async function copyToClipboard(content) {
+  const platform = process.platform;
+
+  return new Promise((resolve, reject) => {
+    let cmd, args;
+
+    if (platform === 'win32') {
+      cmd = 'clip';
+      args = [];
+    } else if (platform === 'darwin') {
+      cmd = 'pbcopy';
+      args = [];
+    } else {
+      // Linux - try xclip or xsel
+      cmd = 'xclip';
+      args = ['-selection', 'clipboard'];
+    }
+
+    const child = spawn(cmd, args, { stdio: ['pipe', 'inherit', 'inherit'] });
+    child.stdin.write(content);
+    child.stdin.end();
+
+    child.on('error', reject);
+    child.on('exit', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`Clipboard command exited with code ${code}`));
+    });
+  });
+}
+
+/**
  * Interactive session selection (if no ID provided)
  * @param {string} projectName - Project name
  * @returns {string} Selected session ID
  */
 export function interactiveSelectSession(projectName) {
   const sessions = listProjectSessions(projectName);
+  lastSessionList = sessions;
+  lastProjectName = projectName;
 
   if (sessions.length === 0) {
     console.log('No sessions found.');
@@ -117,7 +241,11 @@ export function interactiveSelectSession(projectName) {
     console.log(`\n  ... and ${sessions.length - 10} more sessions`);
   }
 
-  console.log('\nUse: bridge resume <session-id>\n');
+  console.log('\nUsage:');
+  console.log('  bridge resume 1              # Resume session [1]');
+  console.log('  bridge resume 1 --copilot    # Resume in Copilot CLI');
+  console.log('  bridge resume 1 --copy       # Copy context to clipboard');
+  console.log('');
 
   return null;
 }
