@@ -1,6 +1,6 @@
 # Claude Copilot Bridge
 
-Bridge tool to migrate Claude Code sessions and memories to Copilot CLI.
+Bridge tool to migrate Claude Code sessions and memories to GitHub Copilot CLI.
 
 [![npm version](https://badge.fury.io/js/claude-copilot-bridge.svg)](https://www.npmjs.com/package/claude-copilot-bridge)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
@@ -11,48 +11,87 @@ Bridge tool to migrate Claude Code sessions and memories to Copilot CLI.
 npm install -g claude-copilot-bridge
 ```
 
-## Usage
-
-### List Projects and Sessions
+## Quick Start
 
 ```bash
-# List current project's sessions (if in a project directory)
+# Navigate to your project
+cd /path/to/your/project
+
+# See available Claude Code sessions
+bridge resume
+
+# Resume session [1] in Copilot CLI
+bridge resume 1 --copilot
+```
+
+## Commands
+
+### `bridge resume` - Resume a Session
+
+Show available sessions and resume them in Copilot CLI:
+
+```bash
+# List available sessions for current project
+bridge resume
+
+# Output:
+#   [1] e6ae82de... - My company must get us to move to Copilot CLI...
+#   [2] 34e9f755... - In this folder is the application AgentCore...
+
+# Resume by number (easiest)
+bridge resume 1
+
+# Resume by partial ID
+bridge resume e6ae82de
+
+# Resume by full ID
+bridge resume e6ae82de-d24a-4ad3-86ba-bdfbbcdd30da
+```
+
+**Integration options:**
+
+```bash
+# Launch Copilot CLI with session context
+bridge resume 1 --copilot
+# Creates ./claude-session-context.md and starts Copilot CLI
+
+# Copy context to clipboard (paste into any tool)
+bridge resume 1 --copy
+
+# Save to specific file
+bridge resume 1 --output my-context.md
+```
+
+**Format options:**
+
+```bash
+# Summary format (default) - condensed, good for context
+bridge resume 1 --format summary
+
+# Full format - complete conversation
+bridge resume 1 --format full
+
+# Last N exchanges only
+bridge resume 1 --format last --last-n 5
+```
+
+### `bridge list` - List Projects and Sessions
+
+```bash
+# List sessions for current project
 bridge list
 
 # List all projects
 bridge list --all
 
-# List sessions for a specific project
-bridge list --project C--Development-Local-MyProject
-
-# Verbose output with session topics
+# Verbose output (shows topics and message counts)
 bridge list -v
+
+# List specific project
+bridge list --project C--Development-Local-MyProject
 ```
 
-### Resume a Session
-
-Output session context for use in Copilot CLI or other tools:
-
-```bash
-# Full conversation history
-bridge resume <session-id>
-
-# Summary format (condensed)
-bridge resume <session-id> --format summary
-
-# Last N exchanges only
-bridge resume <session-id> --format last --last-n 5
-
-# Save to file
-bridge resume <session-id> --output session-context.md
-```
-
-Partial session IDs work too:
-```bash
-bridge resume e6ae82de   # Matches e6ae82de-d24a-4ad3-86ba-bdfbbcdd30da
-```
-
-### Export Memories to Copilot
+### `bridge export` - Export Memories to Copilot
 
 Export Claude Code project memories to `.github/copilot-instructions.md`:
 
@@ -60,64 +99,68 @@ Export Claude Code project memories to `.github/copilot-instructions.md`:
 # Export current project's memories
 bridge export
 
-# Export specific project
-bridge export C--Development-Local-MyProject
-
 # Preview without writing
 bridge export --preview
+
+# Export specific project
+bridge export C--Development-Local-MyProject
 
 # Custom output directory
 bridge export --output /path/to/repo
 ```
 
-### Search Sessions
-
-Search across conversation history:
+### `bridge search` - Search Session History
 
 ```bash
-# Search all projects
+# Search current project
 bridge search "authentication"
 
-# Search specific project
+# Search all projects
 bridge search "API design" --project C--Development-Local-MyProject
 
-# Limit results per session
+# Limit results
 bridge search "bug fix" --limit 3
 ```
 
-## Data Sources
-
-The bridge reads from Claude Code's data directory (`~/.claude/`):
-
-| Component | Location | Description |
-|-----------|----------|-------------|
-| Sessions | `~/.claude/projects/{project}/{uuid}.jsonl` | Conversation history |
-| Memories | `~/.claude/projects/{project}/memory/` | Project knowledge |
-| Settings | `~/.claude/settings.json` | User preferences |
-
 ## How It Works
 
-1. **Session Resume**: Extracts user prompts and assistant responses from JSONL session files, stripping tool calls and metadata for clean context injection.
+### Session Resume
 
-2. **Memory Export**: Consolidates `feedback_*.md`, `project_*.md`, and `reference_*.md` files into a single `copilot-instructions.md` organized by category.
+1. Reads Claude Code's JSONL session files
+2. Extracts user prompts and assistant responses (strips tool calls/metadata)
+3. Outputs as clean markdown for Copilot CLI consumption
 
-3. **Project Detection**: Automatically detects the current project based on your working directory.
+When using `--copilot`:
+1. Saves context to `./claude-session-context.md`
+2. Launches `gh copilot -i` with a prompt to read that file
+3. Copilot CLI reads the file and has full conversation context
 
-## Output Formats
+### Memory Export
 
-### Full (default)
-Complete markdown document with all conversation exchanges.
+Consolidates Claude Code's memory files into Copilot's format:
+- `feedback_*.md` → User Preferences section
+- `project_*.md` → Project Knowledge section  
+- `reference_*.md` → Reference Documentation section
 
-### Summary
-Condensed format with truncated messages, suitable for quick context.
+Output: `.github/copilot-instructions.md`
 
-### Last N
-Only the most recent N exchanges, for continuing recent work.
+### Project Detection
+
+Automatically detects your current project by matching your working directory to Claude Code's project folders in `~/.claude/projects/`.
+
+## Data Locations
+
+| Component | Location |
+|-----------|----------|
+| Sessions | `~/.claude/projects/{project}/{uuid}.jsonl` |
+| Memories | `~/.claude/projects/{project}/memory/` |
+| Settings | `~/.claude/settings.json` |
 
 ## Requirements
 
 - Node.js 18+
-- Claude Code installed and used (creates `~/.claude/` directory)
+- Claude Code (creates `~/.claude/` directory)
+- GitHub CLI with Copilot (for `--copilot` flag)
 
 ## License
 

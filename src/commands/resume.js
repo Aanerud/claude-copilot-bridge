@@ -145,35 +145,37 @@ function findSessionAcrossProjects(sessionId) {
  * Launch Copilot CLI with the session context
  */
 function launchCopilot(content, metadata) {
-  console.log(`Launching Copilot CLI with ${metadata.conversationLength} messages of context...\n`);
+  // Write context to a file in current directory (Copilot can read local files)
+  const contextFile = 'claude-session-context.md';
+  writeFileSync(contextFile, content, 'utf8');
 
-  // Write context to temp file (command line would be too long)
-  const tempFile = join(tmpdir(), `bridge-context-${Date.now()}.md`);
-  writeFileSync(tempFile, content, 'utf8');
+  console.log(`📄 Session context saved to: ${contextFile}`);
+  console.log(`   ${metadata.conversationLength} messages from Claude Code session\n`);
 
-  // Create a short prompt that references the context file
-  const shortPrompt = `I'm resuming a Claude Code session. Context has been saved to: ${tempFile}
+  // Create a prompt that tells Copilot to read the file
+  const prompt = `I'm resuming work from a previous Claude Code session. The conversation history is in ./claude-session-context.md - please read it first to understand the context, then help me continue.`;
 
-Please read that file first to understand our previous conversation, then continue helping me.`;
+  console.log('🚀 Launching Copilot CLI...\n');
+  console.log('   First message will ask Copilot to read the context file.\n');
 
-  // Launch gh copilot with the short prompt
-  const child = spawn('gh', ['copilot', '-i', shortPrompt], {
+  // Launch gh copilot with the prompt
+  const child = spawn('gh', ['copilot', '-i', prompt], {
     stdio: 'inherit',
     shell: false
   });
 
   child.on('error', (err) => {
     console.error('Failed to launch Copilot CLI:', err.message);
-    console.log('\nMake sure you have GitHub CLI with Copilot installed:');
-    console.log('  gh extension install github/gh-copilot');
-    // Clean up temp file
-    try { unlinkSync(tempFile); } catch {}
+    console.log('\nMake sure you have GitHub CLI with Copilot installed.');
+    console.log(`\nAlternatively, start Copilot CLI manually and paste:`);
+    console.log(`  Please read ./claude-session-context.md for context from my previous session.`);
     process.exit(1);
   });
 
   child.on('exit', (code) => {
-    // Clean up temp file after Copilot exits
-    try { unlinkSync(tempFile); } catch {}
+    // Don't delete the context file - user might want to reference it
+    console.log(`\n💡 Context file kept at: ${contextFile}`);
+    console.log('   Delete it when done: rm claude-session-context.md');
     process.exit(code || 0);
   });
 }
