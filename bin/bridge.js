@@ -5,6 +5,8 @@ import { listCommand } from '../src/commands/list.js';
 import { resumeCommand, interactiveSelectSession } from '../src/commands/resume.js';
 import { exportCommand } from '../src/commands/export.js';
 import { searchCommand } from '../src/commands/search.js';
+import { backupCommand } from '../src/commands/backup.js';
+import { migrateCommand } from '../src/commands/migrate.js';
 import { findProjectByCwd } from '../src/config.js';
 
 const program = new Command();
@@ -87,6 +89,36 @@ program
     });
   });
 
+// Backup command
+program
+  .command('backup')
+  .description('Create a complete backup of all Claude Code data')
+  .option('-o, --output <dir>', 'Output directory', './claude-code-backup')
+  .option('-f, --full', 'Include raw JSONL files (not just parsed)')
+  .action((options) => {
+    backupCommand(options);
+  });
+
+// Migrate command
+program
+  .command('migrate [sessionId]')
+  .description('Migrate Claude Code sessions to Copilot CLI (creates real resumable sessions)')
+  .option('-p, --project <name>', 'Specify project name')
+  .option('-a, --all', 'Migrate all sessions for current project')
+  .option('--no-memories', 'Skip including memories in migrated session')
+  .option('-d, --dry-run', 'Preview migration without creating files')
+  .action((sessionId, options) => {
+    if (!sessionId && !options.all) {
+      console.log('\nUsage:');
+      console.log('  bridge migrate 1              Migrate session [1]');
+      console.log('  bridge migrate --all          Migrate all sessions');
+      console.log('  bridge migrate 1 --dry-run    Preview migration');
+      console.log('\nUse "bridge list" to see available sessions.');
+      return;
+    }
+    migrateCommand(sessionId, options);
+  });
+
 // Default action (no command)
 program.action(() => {
   const currentProject = findProjectByCwd();
@@ -100,7 +132,9 @@ program.action(() => {
     console.log('  bridge resume 1          Resume session [1] (outputs context)');
     console.log('  bridge resume 1 -c       Resume session [1] in Copilot CLI');
     console.log('  bridge export            Export memories to copilot-instructions.md');
-    console.log('  bridge search <q>        Search session content\n');
+    console.log('  bridge search <q>        Search session content');
+    console.log('  bridge migrate 1         Migrate session to Copilot CLI');
+    console.log('  bridge backup            Full backup of all Claude Code data\n');
   } else {
     program.help();
   }

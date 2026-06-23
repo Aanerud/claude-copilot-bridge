@@ -6,7 +6,10 @@ import {
   formatAsMarkdown,
   formatAsSummary
 } from '../parsers/session.js';
-import { projectNameToPath } from '../config.js';
+import { projectNameToPath, getClaudeDir } from '../config.js';
+import { loadProjectMemories } from '../parsers/memory.js';
+import { existsSync, readdirSync } from 'fs';
+import { join } from 'path';
 
 /**
  * Generate context from a Claude Code session for use in Copilot CLI
@@ -51,14 +54,127 @@ export function generateSessionContext(projectName, sessionId, options = {}) {
     ''
   ].join('\n');
 
+  // Add related memories section
+  const memoriesSection = generateMemoriesSection(projectName);
+
+  // Add plans reference
+  const plansSection = generatePlansSection();
+
   return {
-    content: header + content,
+    content: header + content + memoriesSection + plansSection,
     metadata: {
       ...metadata,
       conversationLength: conversation.length,
       format
     }
   };
+}
+
+/**
+ * Generate a section listing related memories (brain files)
+ */
+function generateMemoriesSection(projectName) {
+  try {
+    const { memories } = loadProjectMemories(projectName);
+    if (memories.length === 0) return '';
+
+    const lines = [
+      '',
+      '---',
+      '',
+      '## Related Memories (Brain Files)',
+      '',
+      'This project has the following Claude Code memories that provide context:',
+      ''
+    ];
+
+    const grouped = {};
+    for (const mem of memories) {
+      const type = mem.type || 'other';
+      if (type === 'index') continue; // Skip MEMORY.md index
+      if (!grouped[type]) grouped[type] = [];
+      grouped[type].push(mem);
+    }
+
+    for (const [type, mems] of Object.entries(grouped)) {
+      lines.push(`### ${type.charAt(0).toUpperCase() + type.slice(1)}`);
+      lines.push('');
+      for (const mem of mems) {
+        lines.push(`- **${mem.title}** (${mem.filename})`);
+        if (mem.content) {
+          // Try to extract description from YAML frontmatter first
+          let description = null;
+          if (mem.content.startsWith('---')) {
+            const descMatch = mem.content.match(/^description:\s*["']?([^"'\n]+)["']?/m);
+            if (descMatch) {
+              description = descMatch[1].trim();
+            }
+          }
+          if (!description) {
+            // Skip YAML frontmatter and extract first meaningful line
+            let content = mem.content;
+            if (content.startsWith('---')) {
+              const endFrontmatter = content.indexOf('---', 3);
+              if (endFrontmatter > 0) {
+                content = content.substring(endFrontmatter + 3);
+              }
+            }
+            const firstLine = content.split('\n').find(l => l.trim() && !l.startsWith('#') && !l.startsWith('---'));
+            if (firstLine) {
+              description = firstLine.trim();
+            }
+          }
+          if (description) {
+            lines.push(`  > ${description.substring(0, 200)}`);
+          }
+        }
+      }
+      lines.push('');
+    }
+
+    return lines.join('\n');
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Generate a section referencing available plans
+ */
+function generatePlansSection() {
+  try {
+    const plansDir = join(getClaudeDir(), 'plans');
+    if (!existsSync(plansDir)) return '';
+
+    const planFiles = readdirSync(plansDir).filter(f => f.endsWith('.md'));
+    if (planFiles.length === 0) return '';
+
+    const lines = [
+      '',
+      '---',
+      '',
+      '## Available Plans',
+      '',
+      `There are ${planFiles.length} plans in the Claude Code history that may be relevant:`,
+      ''
+    ];
+
+    for (const file of planFiles.slice(0, 5)) {
+      lines.push(`- ${file}`);
+    }
+
+    if (planFiles.length > 5) {
+      lines.push(`- ... and ${planFiles.length - 5} more`);
+    }
+
+    lines.push('');
+    lines.push('*Note: Plans are stored in ~/.claude/plans/ and can be backed up with `bridge backup`*');
+    lines.push('');
+
+    return lines.join('\n');
+  } catch {
+    return '';
+  }
 }
 
 /**

@@ -18,10 +18,13 @@ npm install -g claude-copilot-bridge
 cd /path/to/your/project
 
 # See available Claude Code sessions
-bridge resume
+bridge list
 
-# Resume session [1] in Copilot CLI
-bridge resume 1 --copilot
+# Migrate session [1] to Copilot CLI (creates real resumable session)
+bridge migrate 1
+
+# Resume in Copilot CLI
+copilot --resume
 ```
 
 ## Commands
@@ -122,6 +125,103 @@ bridge search "API design" --project C--Development-Local-MyProject
 bridge search "bug fix" --limit 3
 ```
 
+### `bridge backup` - Complete Backup
+
+Create a full backup of ALL Claude Code data - sessions, memories, plans, tasks, history, and settings:
+
+```bash
+# Create backup in current directory
+bridge backup
+
+# Output:
+# 📦 Creating Claude Code backup...
+# 📝 Backing up sessions...
+# 🧠 Backing up memories...
+# 📋 Backing up plans...
+# 📜 Backing up history...
+# ✅ Backup complete!
+# 📁 Location: ./claude-code-backup-2024-01-15
+#    Sessions: 90
+#    Memories: 43
+#    Plans: 8
+#    History entries: 501
+#    Task folders: 12
+
+# Custom output directory
+bridge backup --output ~/my-backup
+
+# Include raw JSONL files (not just parsed JSON)
+bridge backup --full
+```
+
+**What's backed up:**
+
+| Component | Format | Notes |
+|-----------|--------|-------|
+| Sessions | JSON (parsed) | All conversations, stripped of tool metadata |
+| Memories | Markdown | All brain files (feedback, project, reference, user) |
+| Plans | Markdown | All saved plans |
+| Tasks | JSON | All task folders and files |
+| History | JSON + JSONL | Global command history |
+| Settings | JSON | Settings and local settings |
+
+**Output structure:**
+```
+claude-code-backup-2024-01-15/
+├── manifest.json          # Backup metadata and stats
+├── README.md              # Human-readable summary
+├── sessions/              # Parsed session conversations
+│   └── {project}/
+│       └── {session-id}.json
+├── memories/              # Brain files by project
+│   └── {project}/
+│       └── *.md
+├── plans/                 # All saved plans
+├── tasks/                 # Task folders
+├── history.json           # Parsed global history
+└── settings.json          # Claude Code settings
+```
+
+### `bridge migrate` - True Migration to Copilot CLI
+
+**This is the key feature.** Creates REAL Copilot CLI sessions from your Claude Code sessions. These sessions show up in `copilot --resume` and can be truly continued.
+
+```bash
+# Migrate single session (memories included by default)
+bridge migrate 1
+
+# Output:
+# Migrating session: 34e9f755...
+# Migration complete!
+#   Copilot session ID: 12068eca-ca7a-4609-90bc-0750f1e1393c
+#   Messages: 300
+#   Memories: included
+#
+# Resume in Copilot CLI:
+#   copilot --resume 12068eca
+
+# Migrate all sessions for current project
+bridge migrate --all
+
+# Preview without creating (dry run)
+bridge migrate 1 --dry-run
+
+# Skip memories (lightweight migration)
+bridge migrate 1 --no-memories
+```
+
+**What gets migrated:**
+- Full conversation history (user messages + assistant responses)
+- Project memories/brain files (as system context)
+- Session metadata (timestamps, project path)
+
+**How it works:**
+1. Reads your Claude Code session from `~/.claude/projects/`
+2. Converts messages to Copilot CLI's event format
+3. Injects your memories as system context
+4. Creates a new session in `~/.copilot/session-state/`
+5. The session is immediately available via `copilot --resume`
+
 ## How It Works
 
 ### Session Resume
@@ -154,6 +254,9 @@ Automatically detects your current project by matching your working directory to
 |-----------|----------|
 | Sessions | `~/.claude/projects/{project}/{uuid}.jsonl` |
 | Memories | `~/.claude/projects/{project}/memory/` |
+| Plans | `~/.claude/plans/` |
+| Tasks | `~/.claude/tasks/` |
+| Global History | `~/.claude/history.jsonl` |
 | Settings | `~/.claude/settings.json` |
 
 ## Requirements
