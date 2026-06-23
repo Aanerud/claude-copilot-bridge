@@ -164,11 +164,17 @@ function deduplicateConsecutive(conversation) {
 export function getSessionMetadata(messages) {
   const firstMsg = messages.find(m => m.sessionId);
   const lastMsg = [...messages].reverse().find(m => m.timestamp);
+  // Find cwd from any message that has it (not all message types include cwd)
+  const cwdMsg = messages.find(m => m.cwd);
+  // Find version and gitBranch from any message
+  const versionMsg = messages.find(m => m.version);
+  const gitBranchMsg = messages.find(m => m.gitBranch);
 
   return {
     sessionId: firstMsg?.sessionId || null,
-    cwd: firstMsg?.cwd || null,
-    version: firstMsg?.version || null,
+    cwd: cwdMsg?.cwd || null,
+    version: versionMsg?.version || null,
+    gitBranch: gitBranchMsg?.gitBranch || null,
     startTime: firstMsg?.timestamp ? new Date(firstMsg.timestamp) : null,
     endTime: lastMsg?.timestamp ? new Date(lastMsg.timestamp) : null,
     messageCount: messages.length

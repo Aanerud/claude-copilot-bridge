@@ -197,7 +197,8 @@ export function createCopilotSession(claudeProjectName, claudeSessionId, options
 
     // 3. Generate new Copilot session ID
     const copilotSessionId = randomUUID();
-    const cwd = projectNameToPath(claudeProjectName);
+    // Use actual cwd from session metadata, fall back to converted path
+    const cwd = metadata.cwd || projectNameToPath(claudeProjectName);
     const sessionDir = join(getCopilotSessionDir(), copilotSessionId);
 
     // 4. Get session summary from first user message
